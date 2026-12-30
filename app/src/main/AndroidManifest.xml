@@ -5,6 +5,8 @@
     <application
         android:theme="@android:style/Theme.Material.NoActionBar"
         android:label="TDX AI Video Maker"
+        android:icon="@drawable/tdx_app_icon"
+        android:roundIcon="@drawable/tdx_app_icon"
         android:usesCleartextTraffic="false">
         <activity android:name=".MainActivity" android:exported="true">
             <intent-filter>
