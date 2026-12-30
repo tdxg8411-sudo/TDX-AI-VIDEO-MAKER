@@ -18,7 +18,7 @@ function corsHeaders(origin) {
 }
 
 export default {
-  async fetch(request, env) {
+  async fetch(request) {
     const url = new URL(request.url);
     const cors = corsHeaders(request.headers.get("Origin") || "*");
 
@@ -28,21 +28,25 @@ export default {
       return json({
         ok: true,
         service: "TDX AI Video API",
+        mode: "free-only",
         generationEnabled: false,
         paidProviderDisabled: true,
         freeProviderConfigured: false,
-        message: "Paid AI generation is disabled. A verified free provider is not configured yet.",
+        textToVideoReady: false,
+        imageToVideoReady: false,
+        mp4ExportReady: false,
+        unlimitedFree: false,
+        message: "Service is online. No verified free video provider is configured. Paid AI calls are disabled.",
       }, 200, cors);
     }
 
-    if (url.pathname !== "/v1/generations" || request.method !== "POST") {
-      return json({ error: "Not found" }, 404, cors);
+    if (url.pathname === "/v1/generations" && request.method === "POST") {
+      return json({
+        error: "FREE_PROVIDER_NOT_READY",
+        message: "A verified free AI video provider is not configured. No paid API was called and no charge was made.",
+      }, 503, cors);
     }
 
-    // Safety lock: never call the previous paid fal-ai/Hugging Face provider.
-    return json({
-      error: "FREE_PROVIDER_NOT_READY",
-      message: "Paid generation is disabled. TDX is waiting for a verified free video provider. No paid API was called.",
-    }, 503, cors);
+    return json({ error: "Not found" }, 404, cors);
   },
 };
