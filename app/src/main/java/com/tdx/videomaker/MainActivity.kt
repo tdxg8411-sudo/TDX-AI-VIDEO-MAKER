@@ -1,8 +1,9 @@
 package com.tdx.videomaker
 
+import android.content.ContentValues
 import android.os.Bundle
-import android.content.Intent
-import android.net.Uri
+import android.os.Environment
+import android.provider.MediaStore
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
@@ -16,20 +17,22 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
-private const val HEALTH_URL = "https://tdx-ai-video-api.tdxg8411.workers.dev/health"
-private const val FREE_STUDIO_URL = "https://huggingface.co/spaces/actioneditor/action-editor-studio"
+private const val SPACE_URL = "https://actioneditor-action-editor-studio.hf.space"
 private val Ink = Color(0xFF090B14)
 private val Panel = Color(0xFF171B2A)
 private val Violet = Color(0xFF8B5CF6)
@@ -46,16 +49,18 @@ class MainActivity : ComponentActivity() {
 fun TdxApp() {
     val scope = rememberCoroutineScope()
     val context = androidx.compose.ui.platform.LocalContext.current
-    val clipboard = LocalClipboardManager.current
     var prompt by remember { mutableStateOf("") }
-    var checking by remember { mutableStateOf(false) }
-    var status by remember { mutableStateOf("Free mode is selected. Check the service to see whether a verified free AI provider is ready.") }
+    var token by remember { mutableStateOf("") }
+    var seconds by remember { mutableFloatStateOf(5f) }
+    var agreed by remember { mutableStateOf(false) }
+    var working by remember { mutableStateOf(false) }
+    var status by remember { mutableStateOf("TDX is ready. Choose a prompt and start a short free video test.") }
 
     MaterialTheme(colorScheme = darkColorScheme(background = Ink, surface = Panel, primary = Violet)) {
         Column(
             Modifier.fillMaxSize().background(Ink).windowInsetsPadding(WindowInsets.safeDrawing)
                 .verticalScroll(rememberScrollState()).padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(18.dp)
+            verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(48.dp).background(Brush.linearGradient(listOf(Violet, Color(0xFF22D3EE))), RoundedCornerShape(15.dp)), contentAlignment = Alignment.Center) {
@@ -63,33 +68,20 @@ fun TdxApp() {
                 }
                 Spacer(Modifier.width(12.dp))
                 Column {
-                    Text("TDX AI", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 23.sp)
-                    Text("VIDEO MAKER  •  STUDIO", color = Muted, fontSize = 10.sp, letterSpacing = 2.sp)
+                    Text("TDX AI VIDEO MAKER", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 21.sp)
+                    Text("FREE ZERO-GPU VIDEO", color = Muted, fontSize = 10.sp, letterSpacing = 2.sp)
                 }
             }
-            Column(
-                Modifier.fillMaxWidth().background(
-                    Brush.linearGradient(listOf(Color(0xFF28204B), Color(0xFF111827))),
-                    RoundedCornerShape(24.dp)
-                ).padding(20.dp)
-            ) {
-                Text("YOUR IDEAS. CINEMA.", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold)
-                Spacer(Modifier.height(8.dp))
-                Text("Create your video idea here. TDX is configured for free-only service checks; paid generation is disabled.", color = Muted, fontSize = 14.sp)
-                Spacer(Modifier.height(16.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Tag("FREE MODE")
-                    Tag("NO PAID API")
-                    Tag("TDX STUDIO")
-                }
+            Column(Modifier.fillMaxWidth().background(Brush.linearGradient(listOf(Color(0xFF28204B), Color(0xFF111827))), RoundedCornerShape(22.dp)).padding(18.dp)) {
+                Text("MAKE YOUR VIDEO", color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.ExtraBold)
+                Spacer(Modifier.height(6.dp))
+                Text("TDX sends your prompt directly to the public Hugging Face video studio. Paid AI APIs are not used.", color = Muted, fontSize = 13.sp)
             }
-            Text("VIDEO IDEA", color = Muted, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
-            Text("Describe your video", color = Color.White, fontWeight = FontWeight.Bold)
+            Text("VIDEO PROMPT", color = Muted, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
             OutlinedTextField(
-                value = prompt,
-                onValueChange = { prompt = it },
-                modifier = Modifier.fillMaxWidth().height(155.dp),
-                placeholder = { Text("Example: A futuristic city at sunrise, cinematic camera movement, realistic lighting...") },
+                value = prompt, onValueChange = { prompt = it },
+                modifier = Modifier.fillMaxWidth().height(140.dp),
+                placeholder = { Text("Example: A cinematic shot of a futuristic city at sunrise, flying cars, realistic lighting...") },
                 shape = RoundedCornerShape(16.dp),
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedTextColor = Color.White, unfocusedTextColor = Color.White,
@@ -97,92 +89,203 @@ fun TdxApp() {
                     focusedPlaceholderColor = Muted, unfocusedPlaceholderColor = Muted
                 )
             )
+            Text("VIDEO LENGTH: ${seconds.toInt()} SECONDS", color = Color.White, fontWeight = FontWeight.Bold)
+            Slider(value = seconds, onValueChange = { seconds = it }, valueRange = 5f..30f, steps = 4)
+            Text("5–30 seconds per request. Longer films need separate scenes and more free GPU time.", color = Muted, fontSize = 11.sp)
+            OutlinedTextField(
+                value = token, onValueChange = { token = it.trim() },
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text("Hugging Face token (optional)") },
+                placeholder = { Text("hf_… — Read permission only") },
+                visualTransformation = PasswordVisualTransformation(),
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedTextColor = Color.White, unfocusedTextColor = Color.White,
+                    focusedBorderColor = Violet, unfocusedBorderColor = Color(0xFF34394D),
+                    focusedLabelColor = Violet, unfocusedLabelColor = Muted
+                )
+            )
+            Text("Without a token, the studio may allow only limited shared anonymous GPU time. With your own free-account Read token, GPU minutes are used from your Hugging Face account (free accounts have a daily limit). The token is kept only in app memory for this session and sent directly to Hugging Face, never to TDX servers. Never paste it into chat.", color = Muted, fontSize = 11.sp)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(checked = agreed, onCheckedChange = { agreed = it }, colors = CheckboxDefaults.colors(checkedColor = Violet))
+                Text("I understand this uses limited free GPU time and is not unlimited.", color = Color.White, fontSize = 12.sp)
+            }
             Button(
-                enabled = !checking,
+                enabled = !working && prompt.isNotBlank() && agreed,
                 onClick = {
-                    checking = true
-                    status = "Checking TDX free service..."
+                    working = true
+                    status = "Connecting to the free video studio..."
                     scope.launch {
-                        status = withContext(Dispatchers.IO) { checkFreeService() }
-                        checking = false
+                        val result = withContext(Dispatchers.IO) {
+                            try {
+                                val resultUrl = generateVideo(prompt.trim(), seconds.toInt(), token.ifBlank { null })
+                                val saved = saveVideo(context, resultUrl, token.ifBlank { null })
+                                "VIDEO SAVED: $saved"
+                            } catch (e: Exception) {
+                                "Video was not completed: ${e.message ?: "unknown error"}. No paid API was called."
+                            }
+                        }
+                        status = result
+                        working = false
                     }
                 },
                 modifier = Modifier.fillMaxWidth().height(56.dp),
                 shape = RoundedCornerShape(16.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = Violet)
             ) {
-                if (checking) {
+                if (working) {
                     CircularProgressIndicator(Modifier.size(20.dp), color = Color.White, strokeWidth = 2.dp)
                     Spacer(Modifier.width(10.dp))
-                    Text("CHECKING SERVICE...")
+                    Text("GENERATING VIDEO...")
                 } else {
-                    Text("CHECK FREE AI SERVICE", fontWeight = FontWeight.Bold)
+                    Text("GENERATE FREE VIDEO", fontWeight = FontWeight.Bold)
                 }
             }
-            Button(
-                enabled = prompt.isNotBlank(),
-                onClick = {
-                    clipboard.setText(AnnotatedString(prompt.trim()))
-                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(FREE_STUDIO_URL))
-                    context.startActivity(intent)
-                },
-                modifier = Modifier.fillMaxWidth().height(56.dp),
-                shape = RoundedCornerShape(16.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0F766E))
-            ) {
-                Text("COPY IDEA & OPEN FREE STUDIO", fontWeight = FontWeight.Bold)
-            }
-            Text(
-                "Copies your idea to the clipboard, then opens the separate Hugging Face studio in your browser. Paste your idea there. Free quota depends on your account and service availability. TDX does not send a paid token or make payments.",
-                color = Muted, fontSize = 11.sp
-            )
             Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(16.dp)).padding(16.dp)) {
-                Text("SERVICE STATUS", color = Color.White, fontWeight = FontWeight.Bold)
+                Text("GENERATION STATUS", color = Color.White, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(8.dp))
                 Text(status, color = Muted, fontSize = 13.sp)
             }
-            Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(16.dp)).padding(16.dp)) {
-                Text("FREE MODE SAFETY", color = Color.White, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.height(7.dp))
-                Text(
-                    "Paid AI APIs and automatic payments are disabled. Real text-to-video, image-to-video, MP4 export, long-movie rendering and generation history will be enabled only after a free provider passes a real video-output test. No access code or Hugging Face token is needed for this service check.",
-                    color = Muted, fontSize = 12.sp
-                )
-            }
-            Text("TDX • Creative studio", color = Muted, fontSize = 11.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
+            Text("Free GPU quota and queue availability are controlled by Hugging Face. A free account currently has a daily GPU-minute limit; unlimited free generation cannot be promised. TDX does not use paid inference APIs.", color = Muted, fontSize = 11.sp)
         }
     }
 }
 
-private fun checkFreeService(): String {
-    val connection = (URL(HEALTH_URL).openConnection() as HttpURLConnection).apply {
-        requestMethod = "GET"
-        connectTimeout = 15_000
-        readTimeout = 15_000
+private fun auth(token: String?): String? = token?.takeIf { it.startsWith("hf_") }?.let { "Bearer $it" }
+
+private fun requestJson(path: String, payload: JSONObject, token: String?): JSONObject {
+    val connection = (URL("$SPACE_URL$path").openConnection() as HttpURLConnection).apply {
+        requestMethod = "POST"
+        connectTimeout = 20_000
+        readTimeout = 300_000
+        doOutput = true
+        setRequestProperty("Content-Type", "application/json")
         setRequestProperty("Accept", "application/json")
+        auth(token)?.let { setRequestProperty("Authorization", it) }
     }
     try {
+        connection.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
         val code = connection.responseCode
         val body = (if (code in 200..299) connection.inputStream else connection.errorStream)
             ?.bufferedReader()?.use { it.readText() }.orEmpty()
-        if (code !in 200..299) return "TDX service returned HTTP $code. Please try again later."
-        val data = JSONObject(body)
-        val ready = data.optBoolean("freeProviderConfigured", false)
-        return if (ready) {
-            "The backend reports a free provider is configured. Generation still needs an end-to-end MP4 test before it can be marked ready."
-        } else {
-            "TDX service is online, but a verified free AI video provider is not connected yet. Video generation is not available. Paid APIs remain disabled."
-        }
-    } catch (e: Exception) {
-        return "Could not reach the TDX service: ${e.message ?: "network error"}. Check your internet and try again."
+        if (code !in 200..299) throw IllegalStateException("Studio HTTP $code: ${body.take(500)}")
+        return JSONObject(body)
     } finally {
         connection.disconnect()
     }
 }
 
-@Composable
-private fun Tag(label: String) {
-    Box(Modifier.background(Color.White.copy(alpha = .10f), RoundedCornerShape(50)).padding(horizontal = 9.dp, vertical = 7.dp)) {
-        Text(label, color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+private fun awaitGradio(endpoint: String, eventId: String, token: String?): JSONArray {
+    val connection = (URL("$SPACE_URL/gradio_api/call/$endpoint/$eventId").openConnection() as HttpURLConnection).apply {
+        requestMethod = "GET"
+        connectTimeout = 20_000
+        readTimeout = 300_000
+        setRequestProperty("Accept", "text/event-stream")
+        auth(token)?.let { setRequestProperty("Authorization", it) }
+    }
+    try {
+        val code = connection.responseCode
+        if (code !in 200..299) {
+            val body = connection.errorStream?.bufferedReader()?.use { it.readText() }.orEmpty()
+            throw IllegalStateException("Studio result HTTP $code: ${body.take(400)}")
+        }
+        var event = ""
+        connection.inputStream.bufferedReader().useLines { lines ->
+            lines.forEach { line ->
+                if (line.startsWith("event:")) event = line.substringAfter(":").trim()
+                if (line.startsWith("data:")) {
+                    val data = line.substringAfter(":").trim()
+                    if (event == "error") throw IllegalStateException("Studio error: $data")
+                    if (event == "complete") return JSONArray(data)
+                }
+            }
+        }
+        throw IllegalStateException("Studio closed the job without a complete result.")
+    } finally {
+        connection.disconnect()
+    }
+}
+
+private fun callGradio(endpoint: String, data: JSONArray, token: String?): JSONArray {
+    val submitted = requestJson("/gradio_api/call/$endpoint", JSONObject().put("data", data), token)
+    val eventId = submitted.optString("event_id")
+    if (eventId.isBlank()) throw IllegalStateException("Studio did not return a job event ID.")
+    return awaitGradio(endpoint, eventId, token)
+}
+
+private fun generateVideo(prompt: String, seconds: Int, token: String?): String {
+    if (token != null && !token.startsWith("hf_")) throw IllegalArgumentException("Hugging Face token format is invalid.")
+    val params = JSONObject()
+        .put("prompt", prompt)
+        .put("model", "Fast")
+        .put("size", "Portrait 480p")
+        .put("seconds", seconds)
+        .put("piece", "5 s")
+        .put("budget", 2)
+    val started = callGradio("start", JSONArray().put("video").put(params), token)
+    val start = started.optJSONObject(0) ?: throw IllegalStateException("Invalid start response.")
+    if (start.optBoolean("refused")) throw IllegalStateException(start.optString("status", "Studio refused the job."))
+    val job = start.optString("job")
+    if (job.isBlank()) throw IllegalStateException(start.optString("status", "Studio did not create a job."))
+    var lastStatus = start.optString("status", "Video job started.")
+    repeat(80) {
+        val stepped = callGradio("step", JSONArray().put(job), token)
+        val state = stepped.optJSONObject(0) ?: throw IllegalStateException("Invalid step response.")
+        lastStatus = state.optString("status", lastStatus)
+        if (state.optBoolean("save_blocked")) throw IllegalStateException(state.optString("status"))
+        val files = state.optJSONArray("files")
+        if (state.optBoolean("done")) {
+            if (files != null) {
+                for (i in 0 until files.length()) {
+                    val link = files.optString(i)
+                    if (link.contains(".mp4") || link.contains("file=")) return link
+                }
+            }
+            throw IllegalStateException("Job ended without an MP4 file. $lastStatus")
+        }
+        if (state.optBoolean("paused")) throw IllegalStateException("Free GPU minutes are used up; the job may be resumed in the studio. $lastStatus")
+        Thread.sleep(1200)
+    }
+    throw IllegalStateException("Generation is taking too long. Check the studio job. $lastStatus")
+}
+
+private fun saveVideo(context: android.content.Context, fileUrl: String, token: String?): String {
+    val connection = (URL(fileUrl).openConnection() as HttpURLConnection).apply {
+        requestMethod = "GET"
+        connectTimeout = 20_000
+        readTimeout = 180_000
+        auth(token)?.let { setRequestProperty("Authorization", it) }
+    }
+    try {
+        val code = connection.responseCode
+        if (code !in 200..299) throw IllegalStateException("MP4 download failed (HTTP $code).")
+        val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+        val name = "TDX_Video_$stamp.mp4"
+        if (android.os.Build.VERSION.SDK_INT >= 29) {
+            val values = ContentValues().apply {
+                put(MediaStore.Video.Media.DISPLAY_NAME, name)
+                put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
+                put(MediaStore.Video.Media.RELATIVE_PATH, Environment.DIRECTORY_MOVIES + "/TDX")
+                put(MediaStore.Video.Media.IS_PENDING, 1)
+            }
+            val uri = context.contentResolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values)
+                ?: throw IllegalStateException("Could not create a video file in Movies/TDX.")
+            context.contentResolver.openOutputStream(uri)?.use { output ->
+                connection.inputStream.use { input -> input.copyTo(output) }
+            } ?: throw IllegalStateException("Could not write the MP4 file.")
+            values.clear()
+            values.put(MediaStore.Video.Media.IS_PENDING, 0)
+            context.contentResolver.update(uri, values, null, null)
+            return "Movies/TDX/$name"
+        } else {
+            val dir = context.getExternalFilesDir(Environment.DIRECTORY_MOVIES)
+                ?: throw IllegalStateException("Phone storage is unavailable.")
+            val file = java.io.File(dir, name)
+            connection.inputStream.use { input -> file.outputStream().use { output -> input.copyTo(output) } }
+            return file.absolutePath
+        }
+    } finally {
+        connection.disconnect()
     }
 }
