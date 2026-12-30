@@ -154,6 +154,15 @@ fun TdxApp() {
 
 private fun auth(token: String?): String? = token?.takeIf { it.startsWith("hf_") }?.let { "Bearer $it" }
 
+private fun HttpURLConnection.addHfAuth(token: String?) {
+    auth(token)?.let {
+        // Hugging Face's Space agent endpoint uses X-HF-Authorization for ZeroGPU billing.
+        setRequestProperty("X-HF-Authorization", it)
+        // Keep Authorization too for the Space's protected file-download URLs.
+        setRequestProperty("Authorization", it)
+    }
+}
+
 private fun requestJson(path: String, payload: JSONObject, token: String?): JSONObject {
     val connection = (URL("$SPACE_URL$path").openConnection() as HttpURLConnection).apply {
         requestMethod = "POST"
@@ -162,7 +171,7 @@ private fun requestJson(path: String, payload: JSONObject, token: String?): JSON
         doOutput = true
         setRequestProperty("Content-Type", "application/json")
         setRequestProperty("Accept", "application/json")
-        auth(token)?.let { setRequestProperty("Authorization", it) }
+        addHfAuth(token)
     }
     try {
         connection.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
@@ -182,7 +191,7 @@ private fun awaitGradio(endpoint: String, eventId: String, token: String?): JSON
         connectTimeout = 20_000
         readTimeout = 300_000
         setRequestProperty("Accept", "text/event-stream")
-        auth(token)?.let { setRequestProperty("Authorization", it) }
+        addHfAuth(token)
     }
     try {
         val code = connection.responseCode
@@ -216,22 +225,25 @@ private fun callGradio(endpoint: String, data: JSONArray, token: String?): JSONA
 
 private fun generateVideo(prompt: String, seconds: Int, token: String?): String {
     if (token != null && !token.startsWith("hf_")) throw IllegalArgumentException("Hugging Face token format is invalid.")
+    // The Space API expects kind='video', model='5b' for its fast TI2V model,
+    // plus a JSON settings object. /start returns a job id; /step advances one GPU piece.
     val params = JSONObject()
         .put("prompt", prompt)
-        .put("model", "Fast")
+        .put("model", "5b")
         .put("size", "Portrait 480p")
         .put("seconds", seconds)
         .put("piece", "5 s")
-        .put("budget", 2)
+        .put("seed", 1)
+        .put("budget", 5)
     val started = callGradio("start", JSONArray().put("video").put(params), token)
-    val start = started.optJSONObject(0) ?: throw IllegalStateException("Invalid start response.")
+    val start = started.optJSONObject(0) ?: throw IllegalStateException("Invalid start response: ${started}")
     if (start.optBoolean("refused")) throw IllegalStateException(start.optString("status", "Studio refused the job."))
     val job = start.optString("job")
     if (job.isBlank()) throw IllegalStateException(start.optString("status", "Studio did not create a job."))
     var lastStatus = start.optString("status", "Video job started.")
-    repeat(80) {
+    repeat(180) {
         val stepped = callGradio("step", JSONArray().put(job), token)
-        val state = stepped.optJSONObject(0) ?: throw IllegalStateException("Invalid step response.")
+        val state = stepped.optJSONObject(0) ?: throw IllegalStateException("Invalid step response: ${stepped}")
         lastStatus = state.optString("status", lastStatus)
         if (state.optBoolean("save_blocked")) throw IllegalStateException(state.optString("status"))
         val files = state.optJSONArray("files")
@@ -244,10 +256,10 @@ private fun generateVideo(prompt: String, seconds: Int, token: String?): String 
             }
             throw IllegalStateException("Job ended without an MP4 file. $lastStatus")
         }
-        if (state.optBoolean("paused")) throw IllegalStateException("Free GPU minutes are used up; the job may be resumed in the studio. $lastStatus")
+        if (state.optBoolean("paused")) throw IllegalStateException("Free GPU minutes are used up; wait for quota refill, then start again. $lastStatus")
         Thread.sleep(1200)
     }
-    throw IllegalStateException("Generation is taking too long. Check the studio job. $lastStatus")
+    throw IllegalStateException("Generation is taking too long. Last studio status: $lastStatus")
 }
 
 private fun saveVideo(context: android.content.Context, fileUrl: String, token: String?): String {
@@ -255,7 +267,7 @@ private fun saveVideo(context: android.content.Context, fileUrl: String, token: 
         requestMethod = "GET"
         connectTimeout = 20_000
         readTimeout = 180_000
-        auth(token)?.let { setRequestProperty("Authorization", it) }
+        addHfAuth(token)
     }
     try {
         val code = connection.responseCode
