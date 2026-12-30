@@ -156,10 +156,8 @@ private fun auth(token: String?): String? = token?.takeIf { it.startsWith("hf_")
 
 private fun HttpURLConnection.addHfAuth(token: String?) {
     auth(token)?.let {
-        // Hugging Face's Space agent endpoint uses X-HF-Authorization for ZeroGPU billing.
+        // Hugging Face ZeroGPU uses this header to attribute GPU time to the caller.
         setRequestProperty("X-HF-Authorization", it)
-        // Keep Authorization too for the Space's protected file-download URLs.
-        setRequestProperty("Authorization", it)
     }
 }
 
@@ -225,9 +223,11 @@ private fun callGradio(endpoint: String, data: JSONArray, token: String?): JSONA
 
 private fun generateVideo(prompt: String, seconds: Int, token: String?): String {
     if (token != null && !token.startsWith("hf_")) throw IllegalArgumentException("Hugging Face token format is invalid.")
-    // The Space API expects kind='video', model='5b' for its fast TI2V model,
-    // plus a JSON settings object. /start returns a job id; /step advances one GPU piece.
+
+    // Action Editor Studio documents a custom JSON API: POST /start, then POST /step.
+    // This is deliberately not the generic Gradio /gradio_api/call queue endpoint.
     val params = JSONObject()
+        .put("kind", "video")
         .put("prompt", prompt)
         .put("model", "5b")
         .put("size", "Portrait 480p")
@@ -235,31 +235,48 @@ private fun generateVideo(prompt: String, seconds: Int, token: String?): String 
         .put("piece", "5 s")
         .put("seed", 1)
         .put("budget", 5)
-    val started = callGradio("start", JSONArray().put("video").put(params), token)
-    val start = started.optJSONObject(0) ?: throw IllegalStateException("Invalid start response: ${started}")
-    if (start.optBoolean("refused")) throw IllegalStateException(start.optString("status", "Studio refused the job."))
-    val job = start.optString("job")
-    if (job.isBlank()) throw IllegalStateException(start.optString("status", "Studio did not create a job."))
+
+    val start = requestJson("/start", params, token)
+    if (start.optBoolean("refused")) {
+        throw IllegalStateException(start.optString("status", start.optString("error", "Studio refused the job.")))
+    }
+    val job = start.optString("job", start.optString("job_id"))
+    if (job.isBlank()) {
+        throw IllegalStateException("Studio /start response did not include a job ID: ${start.toString().take(400)}")
+    }
+
     var lastStatus = start.optString("status", "Video job started.")
-    repeat(180) {
-        val stepped = callGradio("step", JSONArray().put(job), token)
-        val state = stepped.optJSONObject(0) ?: throw IllegalStateException("Invalid step response: ${stepped}")
+    repeat(240) {
+        val state = requestJson("/step", JSONObject().put("job", job), token)
         lastStatus = state.optString("status", lastStatus)
-        if (state.optBoolean("save_blocked")) throw IllegalStateException(state.optString("status"))
+        if (state.optBoolean("save_blocked")) {
+            throw IllegalStateException(state.optString("status", "Saving is blocked; stop or retry after storage is available."))
+        }
+
         val files = state.optJSONArray("files")
         if (state.optBoolean("done")) {
             if (files != null) {
                 for (i in 0 until files.length()) {
-                    val link = files.optString(i)
-                    if (link.contains(".mp4") || link.contains("file=")) return link
+                    val item = files.opt(i)
+                    val raw = when (item) {
+                        is JSONObject -> item.optString("url", item.optString("path", item.optString("name")))
+                        is String -> item
+                        else -> ""
+                    }
+                    if (raw.isNotBlank() && (raw.contains(".mp4") || raw.contains("file="))) {
+                        return if (raw.startsWith("http://") || raw.startsWith("https://")) raw
+                        else "${SPACE_URL.trimEnd('/')}/${raw.trimStart('/')}"
+                    }
                 }
             }
-            throw IllegalStateException("Job ended without an MP4 file. $lastStatus")
+            throw IllegalStateException("Job ended but the API did not return an MP4 link. $lastStatus")
         }
-        if (state.optBoolean("paused")) throw IllegalStateException("Free GPU minutes are used up; wait for quota refill, then start again. $lastStatus")
-        Thread.sleep(1200)
+        if (state.optBoolean("paused")) {
+            throw IllegalStateException("Free GPU quota is paused/exhausted. Your finished pieces remain with the provider. $lastStatus")
+        }
+        Thread.sleep(1500)
     }
-    throw IllegalStateException("Generation is taking too long. Last studio status: $lastStatus")
+    throw IllegalStateException("Generation is still running or queued. Last provider status: $lastStatus")
 }
 
 private fun saveVideo(context: android.content.Context, fileUrl: String, token: String?): String {
