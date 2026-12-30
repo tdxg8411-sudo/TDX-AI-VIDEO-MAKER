@@ -1,10 +1,15 @@
 package com.tdx.videomaker
 
+import android.content.ContentValues
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.os.Environment
+import android.provider.MediaStore
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -16,9 +21,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
 
+private const val VIDEO_API_URL = "https://tdx-ai-video-api.tdxg8411.workers.dev/v1/generations"
 private val Ink = Color(0xFF090B14)
 private val Panel = Color(0xFF171B2A)
 private val Violet = Color(0xFF8B5CF6)
@@ -33,11 +47,13 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 fun TdxApp() {
-    var mode by remember { mutableStateOf("VIDEO") }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val scope = rememberCoroutineScope()
     var prompt by remember { mutableStateOf("") }
-    var quality by remember { mutableStateOf("4K") }
-    var duration by remember { mutableStateOf("15 seconds") }
-    var notice by remember { mutableStateOf("AI generation service connection is required before rendering.") }
+    var accessCode by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var status by remember { mutableStateOf("Enter your app access code to connect to the TDX video server.") }
+    var savedVideo by remember { mutableStateOf<Uri?>(null) }
 
     MaterialTheme(colorScheme = darkColorScheme(background = Ink, surface = Panel, primary = Violet)) {
         Column(
@@ -57,64 +73,167 @@ fun TdxApp() {
             Column(Modifier.fillMaxWidth().background(Brush.linearGradient(listOf(Color(0xFF28204B), Color(0xFF111827))), RoundedCornerShape(24.dp)).padding(20.dp)) {
                 Text("YOUR IDEAS. CINEMA.", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold)
                 Spacer(Modifier.height(8.dp))
-                Text("Create AI videos and build a movie scene by scene.", color = Muted, fontSize = 14.sp)
-                Spacer(Modifier.height(18.dp))
+                Text("Create a video from a text prompt using your TDX cloud server.", color = Muted, fontSize = 14.sp)
+                Spacer(Modifier.height(16.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Tag("TEXT → VIDEO")
-                    Tag("PHOTO → VIDEO")
-                    Tag("AI MOVIE")
+                    Tag("MP4 EXPORT")
+                    Tag("CLOUD AI")
                 }
             }
-            Text("CREATE NEW", color = Muted, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
-            Row(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(16.dp)).padding(5.dp)) {
-                listOf("VIDEO", "MOVIE").forEach { item ->
-                    Box(Modifier.weight(1f).background(if (mode == item) Violet else Color.Transparent, RoundedCornerShape(12.dp)).clickable { mode = item }.padding(vertical = 13.dp), contentAlignment = Alignment.Center) {
-                        Text(if (item == "VIDEO") "AI VIDEO" else "FULL MOVIE", color = Color.White, fontWeight = FontWeight.Bold)
-                    }
-                }
-            }
+            Text("CREATE NEW VIDEO", color = Muted, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
             Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                Text(if (mode == "VIDEO") "Describe your video" else "Describe your movie story", color = Color.White, fontWeight = FontWeight.Bold)
-                OutlinedTextField(value = prompt, onValueChange = { prompt = it }, modifier = Modifier.fillMaxWidth().height(if (mode == "VIDEO") 140.dp else 180.dp), placeholder = { Text(if (mode == "VIDEO") "A cinematic shot of a futuristic city at sunrise..." else "Write your story, characters, scenes and ending...") }, shape = RoundedCornerShape(16.dp), colors = OutlinedTextFieldDefaults.colors(focusedTextColor = Color.White, unfocusedTextColor = Color.White, focusedBorderColor = Violet, unfocusedBorderColor = Color(0xFF34394D), focusedPlaceholderColor = Muted, unfocusedPlaceholderColor = Muted))
+                Text("Describe your video", color = Color.White, fontWeight = FontWeight.Bold)
+                OutlinedTextField(
+                    value = prompt,
+                    onValueChange = { prompt = it },
+                    modifier = Modifier.fillMaxWidth().height(150.dp),
+                    placeholder = { Text("A cinematic shot of a futuristic city at sunrise, flying camera, realistic lighting...") },
+                    shape = RoundedCornerShape(16.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedTextColor = Color.White, unfocusedTextColor = Color.White,
+                        focusedBorderColor = Violet, unfocusedBorderColor = Color(0xFF34394D),
+                        focusedPlaceholderColor = Muted, unfocusedPlaceholderColor = Muted
+                    )
+                )
             }
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("OUTPUT QUALITY", color = Color.White, fontWeight = FontWeight.Bold)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("720p", "1080p", "4K").forEach { q ->
-                        Box(Modifier.weight(1f).background(if (quality == q) Violet.copy(alpha = .25f) else Panel, RoundedCornerShape(12.dp)).clickable { quality = q }.padding(vertical = 14.dp), contentAlignment = Alignment.Center) { Text(q, color = if (quality == q) Color.White else Muted, fontWeight = FontWeight.Bold) }
-                    }
-                }
-                Text("4K export depends on the selected generation provider and its supported output.", color = Muted, fontSize = 11.sp)
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("APP ACCESS CODE", color = Color.White, fontWeight = FontWeight.Bold)
+                OutlinedTextField(
+                    value = accessCode,
+                    onValueChange = { accessCode = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    placeholder = { Text("Paste the APP_ACCESS_CODE you created in Cloudflare") },
+                    shape = RoundedCornerShape(14.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedTextColor = Color.White, unfocusedTextColor = Color.White,
+                        focusedBorderColor = Violet, unfocusedBorderColor = Color(0xFF34394D),
+                        focusedPlaceholderColor = Muted, unfocusedPlaceholderColor = Muted
+                    )
+                )
+                Text("Use your Cloudflare APP_ACCESS_CODE here. Never enter your Hugging Face token in the app.", color = Muted, fontSize = 11.sp)
             }
-            if (mode == "VIDEO") {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("VIDEO LENGTH", color = Color.White, fontWeight = FontWeight.Bold)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf("5 seconds", "15 seconds", "30 seconds").forEach { d ->
-                            Box(Modifier.weight(1f).background(if (duration == d) Color(0xFF26304A) else Panel, RoundedCornerShape(12.dp)).clickable { duration = d }.padding(vertical = 12.dp), contentAlignment = Alignment.Center) { Text(d, color = Color.White, fontSize = 11.sp) }
+            Button(
+                enabled = !busy && prompt.isNotBlank() && accessCode.isNotBlank(),
+                onClick = {
+                    busy = true
+                    savedVideo = null
+                    status = "Sending your prompt to the TDX server. Video generation may take several minutes and may use provider credits."
+                    scope.launch {
+                        try {
+                            val uri = withContext(Dispatchers.IO) { generateAndSaveVideo(context, prompt.trim(), accessCode.trim()) }
+                            savedVideo = uri
+                            status = "Video received and saved as an MP4 in Movies/TDX AI Video Maker."
+                        } catch (e: Exception) {
+                            status = "Generation failed: ${e.message ?: "Unknown error"}"
+                        } finally {
+                            busy = false
                         }
                     }
-                }
-            } else {
-                Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(16.dp)).padding(16.dp)) {
-                    Text("MOVIE WORKFLOW", color = Color.White, fontWeight = FontWeight.Bold)
-                    Spacer(Modifier.height(8.dp))
-                    Text("Story → Script → Scene plan → Generate clips → Voice & music → Timeline edit → Export", color = Muted, fontSize = 13.sp)
+                },
+                modifier = Modifier.fillMaxWidth().height(56.dp),
+                shape = RoundedCornerShape(16.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = Violet)
+            ) {
+                if (busy) {
+                    CircularProgressIndicator(modifier = Modifier.size(20.dp), color = Color.White, strokeWidth = 2.dp)
+                    Spacer(Modifier.width(10.dp))
+                    Text("GENERATING VIDEO...", fontWeight = FontWeight.Bold)
+                } else {
+                    Text("GENERATE & SAVE MP4", fontWeight = FontWeight.Bold)
                 }
             }
-            Button(onClick = { notice = if (prompt.isBlank()) "Please describe your idea first." else "Your project brief is ready. Connect an AI video provider API to start rendering." }, modifier = Modifier.fillMaxWidth().height(54.dp), shape = RoundedCornerShape(16.dp), colors = ButtonDefaults.buttonColors(containerColor = Violet)) { Text(if (mode == "VIDEO") "PREPARE AI VIDEO" else "BUILD MOVIE PLAN", fontWeight = FontWeight.Bold) }
-            Text(notice, color = Muted, fontSize = 12.sp)
-            Text("MY PROJECTS", color = Muted, fontWeight = FontWeight.Bold, fontSize = 12.sp, letterSpacing = 2.sp)
+            Text(status, color = Muted, fontSize = 12.sp)
+            if (savedVideo != null) {
+                OutlinedButton(
+                    onClick = {
+                        val intent = Intent(Intent.ACTION_VIEW).apply {
+                            setDataAndType(savedVideo, "video/mp4")
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        }
+                        context.startActivity(intent)
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("PLAY GENERATED VIDEO") }
+            }
             Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(16.dp)).padding(16.dp)) {
-                Text("No projects yet", color = Color.White, fontWeight = FontWeight.Bold)
-                Text("Your generated videos and movie projects will appear here.", color = Muted, fontSize = 12.sp)
+                Text("FIRST CONNECTION BUILD", color = Color.White, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(7.dp))
+                Text("This version connects text-to-video and saves the returned MP4. Image-to-video, multi-scene full movies, progress tracking and project history are not included in this first connection build yet.", color = Muted, fontSize = 12.sp)
             }
             Text("TDX • Creative studio", color = Muted, fontSize = 11.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
         }
     }
 }
 
+private fun generateAndSaveVideo(context: android.content.Context, prompt: String, accessCode: String): Uri {
+    val connection = (URL(VIDEO_API_URL).openConnection() as HttpURLConnection).apply {
+        requestMethod = "POST"
+        connectTimeout = 30_000
+        readTimeout = 15 * 60 * 1000
+        doOutput = true
+        setRequestProperty("Authorization", "Bearer $accessCode")
+        setRequestProperty("Content-Type", "application/json; charset=utf-8")
+        setRequestProperty("Accept", "video/mp4, application/json")
+    }
+
+    try {
+        val body = JSONObject().put("prompt", prompt).toString()
+        connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+        val code = connection.responseCode
+        if (code !in 200..299) {
+            val errorText = try {
+                (connection.errorStream ?: connection.inputStream).bufferedReader().use { it.readText() }
+            } catch (_: Exception) { "HTTP $code" }
+            throw IllegalStateException("Server returned HTTP $code: ${errorText.take(350)}")
+        }
+        val mime = connection.contentType.orEmpty()
+        if (!mime.contains("video", ignoreCase = true) && !mime.contains("octet-stream", ignoreCase = true)) {
+            val message = connection.inputStream.bufferedReader().use { it.readText() }
+            throw IllegalStateException("Server did not return an MP4: ${message.take(350)}")
+        }
+
+        val filename = "TDX_Video_${System.currentTimeMillis()}.mp4"
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val values = ContentValues().apply {
+                put(MediaStore.Video.Media.DISPLAY_NAME, filename)
+                put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
+                put(MediaStore.Video.Media.RELATIVE_PATH, Environment.DIRECTORY_MOVIES + "/TDX AI Video Maker")
+                put(MediaStore.Video.Media.IS_PENDING, 1)
+            }
+            val uri = context.contentResolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values)
+                ?: throw IllegalStateException("Could not create MP4 in device storage.")
+            try {
+                context.contentResolver.openOutputStream(uri)?.use { output ->
+                    connection.inputStream.use { input -> input.copyTo(output) }
+                } ?: throw IllegalStateException("Could not open MP4 output stream.")
+                val done = ContentValues().apply { put(MediaStore.Video.Media.IS_PENDING, 0) }
+                context.contentResolver.update(uri, done, null, null)
+                return uri
+            } catch (e: Exception) {
+                context.contentResolver.delete(uri, null, null)
+                throw e
+            }
+        } else {
+            val directory = context.getExternalFilesDir(Environment.DIRECTORY_MOVIES)
+                ?: throw IllegalStateException("Device movie storage is unavailable.")
+            if (!directory.exists()) directory.mkdirs()
+            val file = File(directory, filename)
+            file.outputStream().use { output ->
+                connection.inputStream.use { input -> input.copyTo(output) }
+            }
+            return Uri.fromFile(file)
+        }
+    } finally {
+        connection.disconnect()
+    }
+}
+
 @Composable
 private fun Tag(label: String) {
-    Box(Modifier.background(Color.White.copy(alpha = .10f), RoundedCornerShape(50)).padding(horizontal = 9.dp, vertical = 7.dp)) { Text(label, color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.Bold) }
+    Box(Modifier.background(Color.White.copy(alpha = .10f), RoundedCornerShape(50)).padding(horizontal = 9.dp, vertical = 7.dp)) {
+        Text(label, color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+    }
 }
