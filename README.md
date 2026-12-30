@@ -2,28 +2,25 @@
 
 Android app built with Kotlin and Jetpack Compose.
 
-## Current app status
+## Current verified status
 
-The current APK is a **starter UI**, not a functioning AI video generator. It does not yet submit generation jobs, upload reference photos, render movies, or download MP4 files. Do not treat a prepared prompt or movie plan as a generated video.
+- The Android app includes TDX branding, a video-idea text field, and a live backend health check.
+- The Cloudflare Worker health endpoint reports service status.
+- Paid AI provider calls are disabled. The Worker does not use a paid inference endpoint.
+- No verified free text-to-video or image-to-video provider is connected.
+- Real video generation, image upload, MP4 export, multi-scene movie rendering, progress tracking, and generation history are **not available yet**.
+- The app does not ask for a Hugging Face token or an app access code for the health check.
 
-## Planned architecture
+## Free-only policy
 
-- Android app communicates only with a HTTPS backend.
-- Provider credentials (for example, a Hugging Face Inference Providers token) stay in backend secrets. Never place them in the APK, source code, or a public repository.
-- Backend accepts text-to-video and image-to-video jobs and returns a job ID.
-- Android polls job status and displays progress.
-- Completed jobs return a downloadable MP4 URL.
-- Long movies are split into short scenes, generated individually, then assembled by a server-side media pipeline. A provider's single-clip duration and resolution limits still apply.
+There is no promise of unlimited free cloud video generation. GPU inference consumes compute resources and free quotas can be limited. A public demo is not considered an integration until its API has been verified and a real MP4 has been generated end-to-end. Do not add a paid provider or billing-enabled token without explicit approval.
 
-## Backend API contract
+## Backend
 
-See [backend/API_CONTRACT.md](backend/API_CONTRACT.md) for the proposed HTTPS interface. The app must not claim that a video exists until the backend reports a completed job and supplies a valid MP4 URL.
-
-## Provider and cost
-
-Video generation is not guaranteed to be free or unlimited. Hugging Face's official Inference Providers guide requires available credits and says video generation can take 30 seconds to several minutes. Check current model availability, pricing, resolution, duration, and commercial-use terms before selecting a provider:
-https://huggingface.co/docs/inference-providers/guides/text-to-video
+- Health check: `GET /health`
+- Generation endpoint: `POST /v1/generations` currently returns `503 FREE_PROVIDER_NOT_READY` intentionally.
+- Provider credentials must never be embedded in the APK or committed to this repository.
 
 ## Build
 
-GitHub Actions builds a debug APK and uploads it as the `TDX-AI-VIDEO-MAKER-debug-APK` artifact.
+GitHub Actions builds a debug APK and uploads it as the `TDX-AI-VIDEO-MAKER-debug-APK` artifact. A debug APK is for testing and is not a production-signed release.
