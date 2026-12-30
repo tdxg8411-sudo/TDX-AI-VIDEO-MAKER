@@ -156,8 +156,10 @@ private fun auth(token: String?): String? = token?.takeIf { it.startsWith("hf_")
 
 private fun HttpURLConnection.addHfAuth(token: String?) {
     auth(token)?.let {
-        // Hugging Face ZeroGPU uses this header to attribute GPU time to the caller.
+        // ZeroGPU uses X-HF-Authorization for GPU attribution. The Space's
+        // API also reads Authorization for bucket ownership and saved results.
         setRequestProperty("X-HF-Authorization", it)
+        setRequestProperty("Authorization", it)
     }
 }
 
@@ -224,13 +226,13 @@ private fun callGradio(endpoint: String, data: JSONArray, token: String?): JSONA
 private fun generateVideo(prompt: String, seconds: Int, token: String?): String {
     if (token != null && !token.startsWith("hf_")) throw IllegalArgumentException("Hugging Face token format is invalid.")
 
-    // This Space exposes Gradio API functions named /start and /step.
-    // Gradio's HTTP transport is /gradio_api/call/<name> with {"data":[...]}.
-    // /start takes (kind, params); /step takes the returned job id.
+    // Confirmed by this Space's /gradio_api/info and app.py:
+    // /start(kind, params) creates a job; /step(job) performs at most one GPU call.
+    // Use the documented fast Wan 2.2 TI2V 5B option and the UI's Landscape 480p.
     val params = JSONObject()
         .put("prompt", prompt)
-        .put("model", "5b")
-        .put("size", "Portrait 480p")
+        .put("model", "Fast")
+        .put("size", "Landscape 480p")
         .put("seconds", seconds)
         .put("piece", "5 s")
         .put("seed", 1)
