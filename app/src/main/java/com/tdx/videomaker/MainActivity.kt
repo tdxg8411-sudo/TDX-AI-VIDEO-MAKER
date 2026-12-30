@@ -1,6 +1,8 @@
 package com.tdx.videomaker
 
 import android.os.Bundle
+import android.content.Intent
+import android.net.Uri
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
@@ -25,6 +27,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 private const val HEALTH_URL = "https://tdx-ai-video-api.tdxg8411.workers.dev/health"
+private const val FREE_STUDIO_URL = "https://huggingface.co/spaces/actioneditor/action-editor-studio"
 private val Ink = Color(0xFF090B14)
 private val Panel = Color(0xFF171B2A)
 private val Violet = Color(0xFF8B5CF6)
@@ -112,6 +115,21 @@ fun TdxApp() {
                     Text("CHECK FREE AI SERVICE", fontWeight = FontWeight.Bold)
                 }
             }
+            Button(
+                onClick = {
+                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(FREE_STUDIO_URL))
+                    androidx.compose.ui.platform.LocalContext.current.startActivity(intent)
+                },
+                modifier = Modifier.fillMaxWidth().height(56.dp),
+                shape = RoundedCornerShape(16.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0F766E))
+            ) {
+                Text("OPEN FREE AI VIDEO STUDIO", fontWeight = FontWeight.Bold)
+            }
+            Text(
+                "Opens a separate Hugging Face studio in your browser. Free quota depends on your account and service availability. TDX does not send a paid token or make payments.",
+                color = Muted, fontSize = 11.sp
+            )
             Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(16.dp)).padding(16.dp)) {
                 Text("SERVICE STATUS", color = Color.White, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(8.dp))
