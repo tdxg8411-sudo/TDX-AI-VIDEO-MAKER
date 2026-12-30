@@ -43,6 +43,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun TdxApp() {
     val scope = rememberCoroutineScope()
+    val context = androidx.compose.ui.platform.LocalContext.current
     var prompt by remember { mutableStateOf("") }
     var checking by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("Free mode is selected. Check the service to see whether a verified free AI provider is ready.") }
@@ -118,7 +119,7 @@ fun TdxApp() {
             Button(
                 onClick = {
                     val intent = Intent(Intent.ACTION_VIEW, Uri.parse(FREE_STUDIO_URL))
-                    androidx.compose.ui.platform.LocalContext.current.startActivity(intent)
+                    context.startActivity(intent)
                 },
                 modifier = Modifier.fillMaxWidth().height(56.dp),
                 shape = RoundedCornerShape(16.dp),
