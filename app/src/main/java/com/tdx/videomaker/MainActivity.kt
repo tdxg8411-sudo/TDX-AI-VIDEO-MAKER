@@ -52,7 +52,7 @@ fun TdxApp() {
     var prompt by remember { mutableStateOf("") }
     var accessCode by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
-    var status by remember { mutableStateOf("Enter your app access code to connect to the TDX video server.") }
+    var status by remember { mutableStateOf("FREE MODE: Paid video generation is disabled. Free AI provider is not ready yet.") }
     var savedVideo by remember { mutableStateOf<Uri?>(null) }
 
     MaterialTheme(colorScheme = darkColorScheme(background = Ink, surface = Panel, primary = Violet)) {
@@ -73,7 +73,7 @@ fun TdxApp() {
             Column(Modifier.fillMaxWidth().background(Brush.linearGradient(listOf(Color(0xFF28204B), Color(0xFF111827))), RoundedCornerShape(24.dp)).padding(20.dp)) {
                 Text("YOUR IDEAS. CINEMA.", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold)
                 Spacer(Modifier.height(8.dp))
-                Text("Create a video from a text prompt using your TDX cloud server.", color = Muted, fontSize = 14.sp)
+                Text("Free mode. Paid AI generation is switched off while a free provider is being prepared.", color = Muted, fontSize = 14.sp)
                 Spacer(Modifier.height(16.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Tag("TEXT → VIDEO")
@@ -113,14 +113,14 @@ fun TdxApp() {
                         focusedPlaceholderColor = Muted, unfocusedPlaceholderColor = Muted
                     )
                 )
-                Text("Use your Cloudflare APP_ACCESS_CODE here. Never enter your Hugging Face token in the app.", color = Muted, fontSize = 11.sp)
+                Text("Do not enter any Hugging Face token. Paid generation is disabled; an access code will not enable paid calls.", color = Muted, fontSize = 11.sp)
             }
             Button(
                 enabled = !busy && prompt.isNotBlank() && accessCode.isNotBlank(),
                 onClick = {
                     busy = true
                     savedVideo = null
-                    status = "Sending your prompt to the TDX server. Video generation may take several minutes and may use provider credits."
+                    status = "Checking the free TDX video service. Paid generation is disabled."
                     scope.launch {
                         try {
                             val uri = withContext(Dispatchers.IO) { generateAndSaveVideo(context, prompt.trim(), accessCode.trim()) }
@@ -161,7 +161,7 @@ fun TdxApp() {
             Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(16.dp)).padding(16.dp)) {
                 Text("FIRST CONNECTION BUILD", color = Color.White, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(7.dp))
-                Text("This version connects text-to-video and saves the returned MP4. Image-to-video, multi-scene full movies, progress tracking and project history are not included in this first connection build yet.", color = Muted, fontSize = 12.sp)
+                Text("FREE MODE SAFETY: Paid provider calls are blocked. A verified free AI video provider has not been connected yet, so real AI MP4 generation is not available in this build. Image-to-video, multi-scene movies, progress tracking and history are also not ready.", color = Muted, fontSize = 12.sp)
             }
             Text("TDX • Creative studio", color = Muted, fontSize = 11.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
         }
