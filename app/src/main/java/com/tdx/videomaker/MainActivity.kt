@@ -54,7 +54,7 @@ fun TdxApp() {
     var seconds by remember { mutableFloatStateOf(5f) }
     var agreed by remember { mutableStateOf(false) }
     var working by remember { mutableStateOf(false) }
-    var status by remember { mutableStateOf("TDX is ready. Choose a prompt and start a short free video test.") }
+    var status by remember { mutableStateOf("TDX is ready. Choose a prompt and start a short free video test.") }\n    var pausedJobId by remember { mutableStateOf("") }
 
     MaterialTheme(colorScheme = darkColorScheme(background = Ink, surface = Panel, primary = Violet)) {
         Column(
@@ -139,7 +139,7 @@ fun TdxApp() {
                     Spacer(Modifier.width(10.dp))
                     Text("GENERATING VIDEO...")
                 } else {
-                    Text("GENERATE FREE VIDEO", fontWeight = FontWeight.Bold)
+                    Text(if (pausedJobId.isBlank()) "GENERATE FREE VIDEO" else "RESUME FREE VIDEO", fontWeight = FontWeight.Bold)
                 }
             }
             Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(16.dp)).padding(16.dp)) {
@@ -223,7 +223,7 @@ private fun callGradio(endpoint: String, data: JSONArray, token: String?): JSONA
     return awaitGradio(endpoint, eventId, token)
 }
 
-private fun generateVideo(prompt: String, seconds: Int, token: String?): String {
+private fun generateVideo(prompt: String, seconds: Int, token: String?, resumeJobId: String? = null, onJobCreated: (String) -> Unit = {}): String {
     if (token != null && !token.startsWith("hf_")) throw IllegalArgumentException("Hugging Face token format is invalid.")
 
     // Confirmed by this Space's /gradio_api/info and app.py:
@@ -238,18 +238,22 @@ private fun generateVideo(prompt: String, seconds: Int, token: String?): String 
         .put("seed", 1)
         .put("budget", 5)
 
-    val startResult = callGradio("start", JSONArray().put("video").put(params), token)
-    val start = startResult.optJSONObject(0)
-            ?: throw IllegalStateException("Studio returned an unreadable /start result: ${startResult.toString().take(400)}")
-    if (start.optBoolean("refused")) {
-        throw IllegalStateException(start.optString("status", "Studio refused the job."))
-    }
-    val job = start.optString("job")
+    var job = resumeJobId.orEmpty()
+    var lastStatus = "Resuming saved video job."
     if (job.isBlank()) {
-        throw IllegalStateException("Studio /start result did not include a job ID: ${start.toString().take(400)}")
+        val startResult = callGradio("start", JSONArray().put("video").put(params), token)
+        val start = startResult.optJSONObject(0)
+                ?: throw IllegalStateException("Studio returned an unreadable /start result: ${startResult.toString().take(400)}")
+        if (start.optBoolean("refused")) {
+            throw IllegalStateException(start.optString("status", "Studio refused the job."))
+        }
+        job = start.optString("job")
+        if (job.isBlank()) {
+            throw IllegalStateException("Studio /start result did not include a job ID: ${start.toString().take(400)}")
+        }
+        onJobCreated(job)
+        lastStatus = start.optString("status", "Video job started.")
     }
-
-    var lastStatus = start.optString("status", "Video job started.")
     repeat(240) {
         val stepResult = callGradio("step", JSONArray().put(job), token)
         val state = stepResult.optJSONObject(0)
@@ -278,7 +282,7 @@ private fun generateVideo(prompt: String, seconds: Int, token: String?): String 
             throw IllegalStateException("Job ended but the API did not return an MP4 link. $lastStatus")
         }
         if (state.optBoolean("paused")) {
-            throw IllegalStateException("Free GPU quota is paused/exhausted. Your finished pieces remain with the provider. $lastStatus")
+            throw IllegalStateException("Free GPU quota is paused/exhausted. Your finished pieces remain with the provider. Job ID: $job. After Hugging Face quota becomes available, tap RESUME FREE VIDEO. $lastStatus")
         }
         Thread.sleep(1500)
     }
