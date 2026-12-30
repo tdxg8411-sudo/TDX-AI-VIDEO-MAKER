@@ -224,10 +224,10 @@ private fun callGradio(endpoint: String, data: JSONArray, token: String?): JSONA
 private fun generateVideo(prompt: String, seconds: Int, token: String?): String {
     if (token != null && !token.startsWith("hf_")) throw IllegalArgumentException("Hugging Face token format is invalid.")
 
-    // Action Editor Studio documents a custom JSON API: POST /start, then POST /step.
-    // This is deliberately not the generic Gradio /gradio_api/call queue endpoint.
+    // This Space exposes Gradio API functions named /start and /step.
+    // Gradio's HTTP transport is /gradio_api/call/<name> with {"data":[...]}.
+    // /start takes (kind, params); /step takes the returned job id.
     val params = JSONObject()
-        .put("kind", "video")
         .put("prompt", prompt)
         .put("model", "5b")
         .put("size", "Portrait 480p")
@@ -236,18 +236,22 @@ private fun generateVideo(prompt: String, seconds: Int, token: String?): String 
         .put("seed", 1)
         .put("budget", 5)
 
-    val start = requestJson("/start", params, token)
+    val startResult = callGradio("start", JSONArray().put("video").put(params), token)
+    val start = startResult.optJSONObject(0)
+            ?: throw IllegalStateException("Studio returned an unreadable /start result: ${startResult.toString().take(400)}")
     if (start.optBoolean("refused")) {
-        throw IllegalStateException(start.optString("status", start.optString("error", "Studio refused the job.")))
+        throw IllegalStateException(start.optString("status", "Studio refused the job."))
     }
-    val job = start.optString("job", start.optString("job_id"))
+    val job = start.optString("job")
     if (job.isBlank()) {
-        throw IllegalStateException("Studio /start response did not include a job ID: ${start.toString().take(400)}")
+        throw IllegalStateException("Studio /start result did not include a job ID: ${start.toString().take(400)}")
     }
 
     var lastStatus = start.optString("status", "Video job started.")
     repeat(240) {
-        val state = requestJson("/step", JSONObject().put("job", job), token)
+        val stepResult = callGradio("step", JSONArray().put(job), token)
+        val state = stepResult.optJSONObject(0)
+                ?: throw IllegalStateException("Studio returned an unreadable /step result: ${stepResult.toString().take(400)}")
         lastStatus = state.optString("status", lastStatus)
         if (state.optBoolean("save_blocked")) {
             throw IllegalStateException(state.optString("status", "Saving is blocked; stop or retry after storage is available."))
