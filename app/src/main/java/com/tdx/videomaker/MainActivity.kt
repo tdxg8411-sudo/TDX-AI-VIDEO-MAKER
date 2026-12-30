@@ -16,6 +16,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -44,6 +46,7 @@ class MainActivity : ComponentActivity() {
 fun TdxApp() {
     val scope = rememberCoroutineScope()
     val context = androidx.compose.ui.platform.LocalContext.current
+    val clipboard = LocalClipboardManager.current
     var prompt by remember { mutableStateOf("") }
     var checking by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("Free mode is selected. Check the service to see whether a verified free AI provider is ready.") }
@@ -117,7 +120,9 @@ fun TdxApp() {
                 }
             }
             Button(
+                enabled = prompt.isNotBlank(),
                 onClick = {
+                    clipboard.setText(AnnotatedString(prompt.trim()))
                     val intent = Intent(Intent.ACTION_VIEW, Uri.parse(FREE_STUDIO_URL))
                     context.startActivity(intent)
                 },
@@ -125,10 +130,10 @@ fun TdxApp() {
                 shape = RoundedCornerShape(16.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0F766E))
             ) {
-                Text("OPEN FREE AI VIDEO STUDIO", fontWeight = FontWeight.Bold)
+                Text("COPY IDEA & OPEN FREE STUDIO", fontWeight = FontWeight.Bold)
             }
             Text(
-                "Opens a separate Hugging Face studio in your browser. Free quota depends on your account and service availability. TDX does not send a paid token or make payments.",
+                "Copies your idea to the clipboard, then opens the separate Hugging Face studio in your browser. Paste your idea there. Free quota depends on your account and service availability. TDX does not send a paid token or make payments.",
                 color = Muted, fontSize = 11.sp
             )
             Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(16.dp)).padding(16.dp)) {
