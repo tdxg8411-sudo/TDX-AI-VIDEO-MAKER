@@ -54,7 +54,8 @@ fun TdxApp() {
     var seconds by remember { mutableFloatStateOf(5f) }
     var agreed by remember { mutableStateOf(false) }
     var working by remember { mutableStateOf(false) }
-    var status by remember { mutableStateOf("TDX is ready. Choose a prompt and start a short free video test.") }\n    var pausedJobId by remember { mutableStateOf("") }
+    var status by remember { mutableStateOf("TDX is ready. Choose a prompt and start a short free video test.") }
+    var pausedJobId by remember { mutableStateOf("") }
 
     MaterialTheme(colorScheme = darkColorScheme(background = Ink, surface = Panel, primary = Violet)) {
         Column(
